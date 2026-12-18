@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Store 95B, compute with 7B: MoE cost and memory calculator</title>
+<style>
+  :root {
+    --bg: #07080c;
+    --panel: #0f1118;
+    --panel-2: #151824;
+    --line: #232736;
+    --text: #eef0f6;
+    --muted: #9aa0b4;
+    --gold: #FFD60A;
+    --gold-dim: #b8960a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    line-height: 1.4;
+    min-height: 100vh;
+  }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 18px 24px 14px; }
+  header h1 { margin: 0; font-size: 28px; letter-spacing: -0.01em; }
+  header h1 span { color: var(--gold); }
+  header p { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+  .grid { display: grid; grid-template-columns: 5fr 7fr; gap: 16px; margin-top: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+  .card h2 { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); font-weight: 600; }
+  .seg { display: flex; gap: 6px; margin-bottom: 14px; }
+  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg label {
+    flex: 1; text-align: center; padding: 9px 8px; border: 1px solid var(--line);
+    border-radius: 9px; background: var(--panel-2); cursor: pointer; font-weight: 600; font-size: 15px;
+    color: var(--muted); user-select: none;
+  }
+  .seg input:checked + label { background: var(--gold); color: #141000; border-color: var(--gold); }
+  .seg input:focus-visible + label { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .field { margin-bottom: 12px; }
+  .field .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 4px; }
+  .field label.name { font-size: 14px; color: var(--text); }
+  .field input[type=number] {
+    width: 130px; background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 6px 8px; font-size: 14px; text-align: right;
+  }
+  input[type=range] { width: 100%; accent-color: var(--gold); }
+  .ctl-label { font-size: 12px; color: var(--muted); margin: 0 0 6px; }
+  .viz { margin-bottom: 14px; }
+  .params { display: flex; gap: 12px; align-items: flex-end; }
+  .params > div { flex: 1; }
+  .big { font-size: 40px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.05; }
+  .big.gold { color: var(--gold); }
+  .unit { font-size: 16px; color: var(--muted); font-weight: 500; margin-left: 2px; }
+  .cap { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+  .bar { position: relative; height: 26px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line); overflow: hidden; margin-top: 10px; }
+  .bar .fill { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, var(--gold), #ffe55c); transition: width .25s ease; }
+  .bar-legend { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 5px; }
+  .outs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .out { background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .out .big { font-size: 34px; margin: 4px 0; }
+  .out small { color: var(--muted); font-size: 12px; display: block; }
+  .gpu { margin-top: 12px; padding: 12px 14px; border-left: 3px solid var(--gold); background: var(--panel-2); border-radius: 0 10px 10px 0; font-size: 15px; }
+  footer { margin-top: 12px; font-size: 12px; color: var(--muted); }
+  footer a { color: var(--gold); }
+  footer p { margin: 3px 0; }
+  @media (max-width: 860px) {
+    .grid { grid-template-columns: 1fr; }
+    .outs { grid-template-columns: 1fr; }
+    header h1 { font-size: 23px; }
+    .big { font-size: 34px; }
+    .wrap { padding: 14px 14px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Store <span>95B</span>, compute with <span>7B</span></h1>
+    <p>Mixture-of-Experts cost and memory calculator for Mistral 5 models announced 17 Dec 2026.</p>
+  </header>
+
+  <div class="grid">
+    <section class="card" aria-label="Controls">
+      <h2>Inputs</h2>
+
+      <p class="ctl-label">Model</p>
+      <div class="seg" role="radiogroup" aria-label="Model">
+        <input type="radio" name="model" id="model-nano" value="nano" checked>
+        <label for="model-nano">Mistral 5 Nano</label>
+        <input type="radio" name="model" id="model-flash" value="flash">
+        <label for="model-flash">Mistral 5 Flash</label>
+      </div>
+
+      <p class="ctl-label">Weight precision</p>
+      <div class="seg" role="radiogroup" aria-label="Precision">
+        <input type="radio" name="precision" id="prec-4" value="4" checked>
+        <label for="prec-4">4-bit</label>
+        <input type="radio" name="precision" id="prec-8" value="8">
+        <label for="prec-8">8-bit</label>
+        <input type="radio" name="precision" id="prec-16" value="16">
+        <label for="prec-16">16-bit</label>
+      </div>
+
+      <div class="field">
+        <div class="row">
+          <label class="name" for="in-num">Input tokens</label>
+          <input type="number" id="in-num" min="0" max="100000000" step="10000" value="1000000">
+        </div>
+        <input type="range" id="in-range" min="0" max="100000000" step="10000" value="1000000" aria-label="Input tokens slider">
+      </div>
+
+      <div class="field">
+        <div class="row">
+          <label class="name" for="out-num">Output tokens</label>
+          <input type="number" id="out-num" min="0" max="100000000" step="10000" value="1000000">
+        </div>
+        <input type="range" id="out-range" min="0" max="100000000" step="10000" value="1000000" aria-label="Output tokens slider">
+      </div>
+    </section>
+
+    <section class="card" aria-label="Results">
+      <h2 id="model-title">Results</h2>
+
+      <div class="viz">
+        <div class="params">
+          <div>
+            <div class="cap">Stored (total params)</div>
+            <div class="big"><span id="total-params">95</span><span class="unit">B</span></div>
+          </div>
+          <div>
+            <div class="cap">Computed per token (active)</div>
+            <div class="big gold"><span id="active-params">7</span><span class="unit">B</span></div>
+          </div>
+        </div>
+        <div class="bar" role="img" id="share-bar" aria-label="Active share of total parameters">
+          <div class="fill" id="share-fill"></div>
+        </div>
+        <div class="bar-legend"><span>Active share of total</span><span id="share-legend">7.4%</span></div>
+      </div>
+
+      <div class="outs">
+        <div class="out">
+          <div class="cap">Weights memory (est.)</div>
+          <div class="big gold"><span id="out-mem">47.5</span><span class="unit">GB</span></div>
+          <small>Estimate. Excludes KV cache and runtime overhead.</small>
+        </div>
+        <div class="out">
+          <div class="cap">Active share</div>
+          <div class="big"><span id="out-share">7.4</span><span class="unit">%</span></div>
+          <small>active / total params</small>
+        </div>
+        <div class="out">
+          <div class="cap">API cost</div>
+          <div class="big gold" id="out-cost">$0.405</div>
+          <small id="out-prices">$0.105 in / $0.30 out per 1M tokens</small>
+        </div>
+      </div>
+
+      <div class="gpu" id="out-gpu">Runs on a single NVIDIA Hopper GPU (per Mistral).</div>
+    </section>
+  </div>
+
+  <footer>
+    <p>Sources: <a href="https://mistral.ai/news/mistral-5/" target="_blank" rel="noopener">mistral.ai/news/mistral-5</a> &middot;
+      <a href="https://techcrunch.com/2026/12/17/mistral-takes-aim-at-chinas-open-ai-dominance-with-two-new-models/" target="_blank" rel="noopener">TechCrunch, 17 Dec 2026</a></p>
+    <p>Estimates only. Weights memory = total params &times; bytes per param (decimal GB, 1e9 bytes) and excludes KV cache and runtime overhead. API prices as announced 17 Dec 2026.</p>
+  </footer>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // Plain data: params in billions, prices in USD per million tokens.
+  var MODELS = {
+    nano: {
+      name: "Mistral 5 Nano",
+      totalB: 95, activeB: 7,
+      inPrice: 0.105, outPrice: 0.30,
+      gpuNote: "Runs on a single NVIDIA Hopper GPU (per Mistral)."
+    },
+    flash: {
+      name: "Mistral 5 Flash",
+      totalB: 422, activeB: 24,
+      inPrice: 0.21, outPrice: 0.60,
+      gpuNote: "8x H100 / 4x H200 / 2x B200-B300 (per TechCrunch reporting)."
+    }
+  };
+  var BYTES_PER_PARAM = { "4": 0.5, "8": 1, "16": 2 };
+  var MAX_TOKENS = 100000000;
+
+  // Pure function: no DOM access.
+  function compute(modelKey, bits, inputTokens, outputTokens) {
+    var m = MODELS[modelKey];
+    var bytes = BYTES_PER_PARAM[String(bits)];
+    return {
+      totalB: m.totalB,
+      activeB: m.activeB,
+      memoryGB: (m.totalB * 1e9 * bytes) / 1e9,
+      activeSharePct: (m.activeB / m.totalB) * 100,
+      costUSD: (inputTokens / 1e6) * m.inPrice + (outputTokens / 1e6) * m.outPrice,
+      gpuNote: m.gpuNote
+    };
+  }
+
+  function fmtCost(c) {
+    if (c === 0) return "$0.000";
+    if (c < 0.001) return "$" + c.toFixed(5);
+    if (c >= 1000) return "$" + c.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return "$" + c.toFixed(3);
+  }
+  function priceStr(p) { var s = String(p); return "$" + (s.indexOf(".") === s.length - 2 ? s + "0" : s); }
+
+  var $ = function (id) { return document.getElementById(id); };
+  var els = {
+    inNum: $("in-num"), inRange: $("in-range"),
+    outNum: $("out-num"), outRange: $("out-range"),
+    title: $("model-title"), total: $("total-params"), active: $("active-params"),
+    fill: $("share-fill"), legend: $("share-legend"), bar: $("share-bar"),
+    mem: $("out-mem"), share: $("out-share"), cost: $("out-cost"),
+    prices: $("out-prices"), gpu: $("out-gpu")
+  };
+
+  function clampTokens(v) {
+    v = Number(v);
+    if (!isFinite(v) || v < 0) return 0;
+    return Math.min(v, MAX_TOKENS);
+  }
+  function selected(name) {
+    return document.querySelector('input[name="' + name + '"]:checked').value;
+  }
+
+  function render() {
+    var key = selected("model");
+    var bits = selected("precision");
+    var inTok = clampTokens(els.inNum.value);
+    var outTok = clampTokens(els.outNum.value);
+    var m = MODELS[key];
+    var r = compute(key, bits, inTok, outTok);
+
+    els.title.textContent = m.name + " at " + bits + "-bit";
+    els.total.textContent = r.totalB;
+    els.active.textContent = r.activeB;
+    els.fill.style.width = r.activeSharePct.toFixed(1) + "%";
+    els.legend.textContent = r.activeSharePct.toFixed(1) + "%";
+    els.bar.setAttribute("aria-label", "Active share of total parameters: " + r.activeSharePct.toFixed(1) + "%");
+    els.mem.textContent = r.memoryGB.toFixed(1);
+    els.share.textContent = r.activeSharePct.toFixed(1);
+    els.cost.textContent = fmtCost(r.costUSD);
+    els.prices.textContent = priceStr(m.inPrice) + " in / " + priceStr(m.outPrice) + " out per 1M tokens";
+    els.gpu.textContent = r.gpuNote;
+  }
+
+  function link(num, range) {
+    num.addEventListener("input", function () {
+      if (num.value !== "") range.value = clampTokens(num.value);
+      render();
+    });
+    num.addEventListener("change", function () {
+      num.value = clampTokens(num.value);
+      range.value = num.value;
+      render();
+    });
+    range.addEventListener("input", function () {
+      num.value = range.value;
+      render();
+    });
+  }
+  link(els.inNum, els.inRange);
+  link(els.outNum, els.outRange);
+
+  var radios = document.querySelectorAll('input[name="model"], input[name="precision"]');
+  for (var i = 0; i < radios.length; i++) {
+    radios[i].addEventListener("change", render);
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>
